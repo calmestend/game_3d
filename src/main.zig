@@ -2,20 +2,19 @@
 // TODO
 // _____________________________________
 // - [x] Player Movement // Almost
+// - [x] Procedural World
 // - [ ] Enemies -> Types  (Adult figure, yourself, depression, hands, sex, alcohol abuse, rape)
+// - [ ] Procedural structures ("chests", "enemies", "obstacles")
 // - [ ] Sanity -> 0% 25% 50% 75% 100% (Change the world)
 // - [ ] Collectibles
-// - [ ] Procedural World
-// - [ ] Procedural structures ("chests", "enemies", "obstacles")
 // - [ ] Gambling
 // - [ ] Custom Models
+// - [ ] Fix my shitty code
 
 const std = @import("std");
 const screens = @import("screens.zig");
-const c = @cImport({
-    @cInclude("raylib.h");
-    @cInclude("raymath.h");
-});
+const maze_gen = @import("utils/maze.zig");
+const c = @import("./c.zig").c;
 
 pub const GameSettings = struct { screen_width: i16, screen_height: i16, screen_title: [*:0]const u8, fps: i16 };
 
@@ -28,7 +27,7 @@ pub const GameScreen = enum {
 const GRAVITY: f32 = 32;
 const MAX_SPEED: f32 = 20;
 const CROUCH_SPEED: f32 = 5;
-const JUMP_FORCE: f32 = 12;
+const JUMP_FORCE: f32 = 120; // 12
 const MAX_ACCEL: f32 = 150;
 
 const FRICTION: f32 = 6;
@@ -67,19 +66,33 @@ pub fn main() !void {
 
     c.SetTargetFPS(settings.fps);
 
+    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
+    defer {
+        const leaked = gpa.deinit();
+        if (leaked == .leak) {
+            std.log.err("Memory leaked!", .{});
+        }
+    }
+
+    const allocator = gpa.allocator();
+
+    var maze = try maze_gen.Maze.init(allocator, 102, 102);
+    defer maze.deinit();
+
+    const seed: u64 = @intCast(std.time.timestamp());
+    try maze.recursiveBacktracking(seed, allocator);
+    try maze.caveSmooth(8);
+    try maze.randomWalkDeform(seed + 1, 4000);
+    try maze.generateBiomesHybrid(seed + 2, 8);
+
     c.InitWindow(settings.screen_width, settings.screen_height, settings.screen_title);
     defer c.CloseWindow();
-
-    // var camera: c.Camera3D = std.mem.zeroes(c.Camera3D);
-    // camera.position = .{ .x = player.position.x, .y = player.position.y + BOTTOM_HEIGHT + head_lerp, .z = player.position.z };
-    // camera.fovy = 103;
-    // camera.projection = c.CAMERA_PERSPECTIVE;
 
     var camera: c.Camera3D = .{
         .position = .{ .x = 10, .y = 10, .z = 10 },
         .target = .{ .x = 0, .y = 0, .z = 0 },
         .up = .{ .x = 0, .y = 1, .z = 0 },
-        .fovy = 45,
+        .fovy = 103,
         .projection = c.CAMERA_PERSPECTIVE,
     };
 
@@ -126,7 +139,7 @@ pub fn main() !void {
 
         c.BeginMode3D(camera);
 
-        drawLevel();
+        try maze.draw(player.position);
 
         c.EndMode3D();
 
@@ -270,56 +283,4 @@ fn updateCameraFps(camera: *c.Camera) void {
 
     // Set camera target
     camera.target = c.Vector3Add(camera.position, pitch);
-}
-
-fn drawLevel() void {
-    const floor_extent: i16 = 50;
-    const tile_size: f16 = 5;
-    const tile_color: c.Color = .{
-        .r = 150,
-        .g = 200,
-        .b = 200,
-        .a = 255,
-    };
-
-    var y: i32 = -floor_extent;
-    while (y < floor_extent) {
-        y = y + 1;
-        var x: i32 = -floor_extent;
-        while (x < floor_extent) {
-            x = x + 1;
-            const x_f16: f16 = @floatFromInt(x);
-            const y_f16: f16 = @floatFromInt(y);
-            if ((y & 1) != 0 and (x & 1) != 0) {
-                c.DrawPlane(.{ .x = x_f16 * tile_size, .y = 0, .z = y_f16 * tile_size }, .{ .x = tile_size, .y = tile_size }, tile_color);
-            } else if ((y & 1) == 0 and (x & 1) == 0) {
-                c.DrawPlane(.{ .x = x_f16 * tile_size, .y = 0, .z = y_f16 * tile_size }, .{ .x = tile_size, .y = tile_size }, c.LIGHTGRAY);
-            }
-        }
-    }
-
-    const tower_size: c.Vector3 = .{
-        .x = 16,
-        .y = 32,
-        .z = 16,
-    };
-    const tower_color: c.Color = .{ .r = 150, .g = 200, .b = 200, .a = 255 };
-    var tower_pos: c.Vector3 = .{ .x = 16, .y = 16, .z = 16 };
-
-    c.DrawCubeV(tower_pos, tower_size, tower_color);
-    c.DrawCubeWiresV(tower_pos, tower_size, c.DARKBLUE);
-
-    tower_pos.x *= -1;
-    c.DrawCubeV(tower_pos, tower_size, tower_color);
-    c.DrawCubeWiresV(tower_pos, tower_size, c.DARKBLUE);
-
-    tower_pos.z *= -1;
-    c.DrawCubeV(tower_pos, tower_size, tower_color);
-    c.DrawCubeWiresV(tower_pos, tower_size, c.DARKBLUE);
-
-    tower_pos.x *= -1;
-    c.DrawCubeV(tower_pos, tower_size, tower_color);
-    c.DrawCubeWiresV(tower_pos, tower_size, c.DARKBLUE);
-
-    c.DrawSphere(.{ .x = 300.0, .y = 300.0, .z = 0.0 }, 100.0, .{ .r = 255, .g = 0, .b = 0, .a = 255 });
 }
